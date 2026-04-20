@@ -3,28 +3,10 @@ javascript:(function () {
 
     const STORAGE_KEY = 'FlagLogShinko_DE';
 
-    // Nur auf Flaggen-Log laufen
     if (window.location.href.indexOf('screen=flags&mode=log') < 0) {
         window.location.assign(game_data.link_base_pure + 'flags&mode=log&page=1');
         return;
     }
-
-    // Deutsche Bezeichnungen
-    const TEXT = {
-        nobleProduced: 'Adelsgeschlecht produziert',
-        categories: {
-            'Rohstoffproduktion': 'Rohstoffproduktion',
-            'Rekrutierungsgeschwindigkeit': 'Rekrutierungsgeschwindigkeit',
-            'Angriffsstärke': 'Angriffsstärke',
-            'Verteidigungsstärke': 'Verteidigungsstärke',
-            'Glück': 'Glück',
-            'Bevölkerungskapazität': 'Bevölkerungskapazität',
-            'Geringere Münzkosten': 'Geringere Münzkosten',
-            'Tragkraft': 'Tragkraft',
-            // Falls auf manchen Welten anders benannt
-            'Reduzierte Paketkosten': 'Geringere Münzkosten'
-        }
-    };
 
     let skip = false;
     let lastDate = '';
@@ -32,13 +14,13 @@ javascript:(function () {
 
     let flagPerType = {
         'Rohstoffproduktion': 0,
-        'Rekrutierungsgeschwindigkeit': 0,
+        'Rekrutierungs-Geschwindigkeit': 0,
         'Angriffsstärke': 0,
         'Verteidigungsstärke': 0,
         'Glück': 0,
         'Bevölkerungskapazität': 0,
-        'Geringere Münzkosten': 0,
-        'Tragkraft': 0
+        'Reduzierte Münzkosten': 0,
+        'Beutekapazität': 0
     };
 
     let stopDate = '';
@@ -57,30 +39,21 @@ javascript:(function () {
         }
     }
 
-    function normalizeText(str) {
-        return (str || '')
-            .replace(/\s+/g, ' ')
-            .replace(/\u00A0/g, ' ')
-            .trim();
+    function norm(str) {
+        return (str || '').replace(/\s+/g, ' ').replace(/\u00A0/g, ' ').trim();
     }
 
-    function getCategoryKey(text) {
-        const clean = normalizeText(text);
+    function getTypeKey(text) {
+        const t = norm(text);
 
-        if (TEXT.categories[clean]) {
-            return TEXT.categories[clean];
-        }
-
-        // Robuste Fallbacks
-        if (/rohstoff/i.test(clean)) return 'Rohstoffproduktion';
-        if (/rekrut/i.test(clean)) return 'Rekrutierungsgeschwindigkeit';
-        if (/angriff/i.test(clean)) return 'Angriffsstärke';
-        if (/verteidig/i.test(clean)) return 'Verteidigungsstärke';
-        if (/glück/i.test(clean)) return 'Glück';
-        if (/bevölkerung/i.test(clean)) return 'Bevölkerungskapazität';
-        if (/münz/i.test(clean)) return 'Geringere Münzkosten';
-        if (/tragkraft/i.test(clean)) return 'Tragkraft';
-        if (/paketkosten/i.test(clean)) return 'Geringere Münzkosten';
+        if (t === 'Rohstoffproduktion') return 'Rohstoffproduktion';
+        if (t === 'Rekrutierungs-Geschwindigkeit') return 'Rekrutierungs-Geschwindigkeit';
+        if (t === 'Angriffsstärke') return 'Angriffsstärke';
+        if (t === 'Verteidigungsstärke') return 'Verteidigungsstärke';
+        if (t === 'Glück') return 'Glück';
+        if (t === 'Bevölkerungskapazität') return 'Bevölkerungskapazität';
+        if (t === 'Reduzierte Münzkosten') return 'Reduzierte Münzkosten';
+        if (t === 'Beutekapazität') return 'Beutekapazität';
 
         return null;
     }
@@ -108,7 +81,6 @@ javascript:(function () {
         urls.push(game_data.link_base_pure + 'flags&mode=log&page=' + page);
     }
 
-    // Fortschrittsbalken
     let width = 0;
     if ($('#contentContainer')[0]) {
         width = $('#contentContainer')[0].clientWidth;
@@ -180,26 +152,27 @@ javascript:(function () {
         (i, data) => {
             console.log('Lese Seite ' + (i + 1));
 
-            const tempRows = $(data).find('table.vis > tbody > tr');
+            const tempRows = $(data).find('.logs_container table.vis tr');
 
-            if (!tempRows || tempRows.length < 3) {
-                console.log('Keine verwertbaren Zeilen auf Seite ' + (i + 1));
-                return;
-            }
+            if (!tempRows || tempRows.length < 2) return;
 
-            if (i === 0) {
-                lastDate = normalizeText(tempRows[2]?.children?.[0]?.innerText);
-                lastChange = normalizeText(tempRows[2]?.children?.[1]?.innerText);
-            }
+            let firstDataRowFound = false;
 
-            for (let j = 2; j < tempRows.length; j++) {
+            for (let j = 0; j < tempRows.length; j++) {
                 const row = tempRows[j];
                 const cells = row.children;
-                if (!cells || cells.length < 5) continue;
 
-                const rowDate = normalizeText(cells[0].innerText);
-                const rowChange = normalizeText(cells[1].innerText);
-                const rowDescription = normalizeText(cells[4].innerText);
+                if (!cells || cells.length < 6) continue;
+
+                const rowDate = norm(cells[0].innerText);
+                const rowChange = norm(cells[1].innerText);
+                const rowReason = norm(cells[5].innerText);
+
+                if (!firstDataRowFound && i === 0) {
+                    lastDate = rowDate;
+                    lastChange = rowChange;
+                    firstDataRowFound = true;
+                }
 
                 if (rowDate === stopDate && rowChange === stopChange) {
                     console.log('Vorherigen letzten Eintrag erreicht');
@@ -207,15 +180,13 @@ javascript:(function () {
                     break;
                 }
 
-                if (rowDescription.indexOf(TEXT.nobleProduced) > -1) {
-                    console.log('Graue Flagge gefunden');
+                if (rowReason.indexOf('Adelsgeschlecht erzeugt') > -1) {
+                    const typeKey = getTypeKey(rowChange);
 
-                    const category = getCategoryKey(rowChange);
-
-                    if (category) {
-                        flagPerType[category] += 1;
+                    if (typeKey) {
+                        flagPerType[typeKey] += 1;
                     } else {
-                        console.log('Unbekannter Flaggen-Typ:', rowChange);
+                        console.log('Unbekannter Typ:', rowChange);
                     }
                 }
             }
@@ -232,22 +203,26 @@ javascript:(function () {
 
             const orderedKeys = [
                 'Rohstoffproduktion',
-                'Rekrutierungsgeschwindigkeit',
+                'Rekrutierungs-Geschwindigkeit',
                 'Angriffsstärke',
                 'Verteidigungsstärke',
                 'Glück',
                 'Bevölkerungskapazität',
-                'Geringere Münzkosten',
-                'Tragkraft'
+                'Reduzierte Münzkosten',
+                'Beutekapazität'
             ];
 
-            let html = '';
+            let html = `
+                <tr>
+                    <th>Flagge</th>
+                    <th>Anzahl</th>
+                </tr>
+            `;
+
             orderedKeys.forEach((key, index) => {
                 html += `
                     <tr>
-                        <td>
-                            <img src="/graphic/flags/medium/${index + 1}_1.png" title="${key}">
-                        </td>
+                        <td><img src="/graphic/flags/medium/${index + 1}_1.png" title="${key}"> ${key}</td>
                         <td>${flagPerType[key] || 0}</td>
                     </tr>
                 `;
@@ -258,10 +233,6 @@ javascript:(function () {
                 `
                 <div style="width:100%;">
                     <table class="vis" width="100%">
-                        <tr>
-                            <th>Flagge</th>
-                            <th>Anzahl grauer Flaggen</th>
-                        </tr>
                         ${html}
                     </table>
                 </div>
